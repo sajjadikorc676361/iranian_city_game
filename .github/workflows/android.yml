@@ -1,49 +1,122 @@
-name: Build Iranian City APK
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
+package com.iranian.city;
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+import android.app.Activity;
+import android.os.Bundle;
+import android.graphics.*;
+import android.view.*;
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+public class MainActivity extends Activity {
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().getDecorView().setSystemUiVisibility(5894);
+        setRequestedOrientation(0);
+        setContentView(new Game());
+    }
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
+    class Game extends View {
+        Paint p = new Paint(3);
+        float carX = 0.5f, speed = 0;
+        boolean left, right, gas, brake;
+        long last = System.currentTimeMillis();
+        float roadMove = 0;
 
-      - name: Locate Android SDK
-        run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          SDKMANAGER=$(find "$ANDROID_HOME" -type f -name sdkmanager | head -n 1)
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found"
-            exit 1
-          fi
-          echo "Found: $SDKMANAGER"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+        Game() { super(MainActivity.this); }
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+        void rect(Canvas c, int color, float a, float b,
+                  float d, float e) {
+            p.setColor(color);
+            c.drawRect(a,b,d,e,p);
+        }
 
-      - name: Build APK
-        run: gradle assembleDebug
+        @Override
+        protected void onDraw(Canvas c) {
+            float w=getWidth(), h=getHeight();
+            long now=System.currentTimeMillis();
+            float dt=Math.min(.05f,(now-last)/1000f);
+            last=now;
 
-      - name: Save APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Iranian-City-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+            if(gas) speed=Math.min(1,speed+dt*.5f);
+            else speed=Math.max(0,speed-dt*.3f);
+            if(brake) speed=Math.max(0,speed-dt*1.5f);
+            if(left) carX-=dt*.7f;
+            if(right) carX+=dt*.7f;
+            carX=Math.max(.31f,Math.min(.69f,carX));
+            roadMove+=speed*400*dt;
+            if(roadMove>100) roadMove=0;
+
+            c.drawColor(Color.rgb(85,145,80));
+
+            rect(c,Color.rgb(65,65,65),w*.22f,0,w*.78f,h);
+            rect(c,Color.WHITE,w*.22f,0,w*.225f,h);
+            rect(c,Color.WHITE,w*.775f,0,w*.78f,h);
+
+            for(int i=-1;i<9;i++){
+                float y=i*110+roadMove;
+                rect(c,Color.WHITE,w*.495f,y,w*.505f,y+55);
+            }
+
+            // Buildings
+            for(int i=0;i<5;i++){
+                float y=(i*180+roadMove*1.5f)%(h+180)-120;
+                rect(c,Color.rgb(175,160,140),0,y,w*.19f,y+100);
+                rect(c,Color.rgb(145,150,155),w*.81f,y,w,y+100);
+            }
+
+            // White Quick-style car
+            float x=w*carX, y=h*.72f;
+            rect(c,Color.BLACK,x-w*.085f,y+10,x+w*.085f,y+95);
+            rect(c,Color.WHITE,x-w*.075f,y,x+w*.075f,y+90);
+            rect(c,Color.rgb(65,110,135),x-w*.055f,y+12,x+w*.055f,y+37);
+            rect(c,Color.rgb(65,110,135),x-w*.055f,y+52,x+w*.055f,y+72);
+            rect(c,Color.RED,x-w*.065f,y+78,x-w*.035f,y+87);
+            rect(c,Color.RED,x+w*.035f,y+78,x+w*.065f,y+87);
+
+            p.setColor(Color.WHITE);
+            p.setTextSize(30);
+            c.drawText("شهر ایرانی",25,40,p);
+            c.drawText("سرعت: "+(int)(speed*120),25,75,p);
+
+            button(c,w*.04f,h*.78f,w*.18f,h*.96f,"◀");
+            button(c,w*.23f,h*.78f,w*.37f,h*.96f,"▶");
+            button(c,w*.77f,h*.78f,w*.96f,h*.96f,"گاز");
+            button(c,w*.77f,h*.55f,w*.96f,h*.73f,"ترمز");
+
+            postInvalidateDelayed(30);
+        }
+
+        void button(Canvas c,float a,float b,float d,float e,String s){
+            p.setColor(Color.argb(190,25,25,25));
+            c.drawRoundRect(a,b,d,e,15,15,p);
+            p.setColor(Color.WHITE);
+            p.setTextSize(27);
+            p.setTextAlign(Paint.Align.CENTER);
+            c.drawText(s,(a+d)/2,(b+e)/2+9,p);
+            p.setTextAlign(Paint.Align.LEFT);
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            float x=e.getX(), y=e.getY();
+            int action=e.getActionMasked();
+
+            if(action==MotionEvent.ACTION_UP ||
+               action==MotionEvent.ACTION_CANCEL) {
+                left=right=gas=brake=false;
+                return true;
+            }
+
+            if(action==MotionEvent.ACTION_DOWN ||
+               action==MotionEvent.ACTION_MOVE) {
+                left=x<getWidth()*.21f;
+                right=x>=getWidth()*.21f && x<getWidth()*.42f;
+                gas=x>getWidth()*.72f && y>getHeight()*.75f;
+                brake=x>getWidth()*.72f &&
+                      y>getHeight()*.52f && y<getHeight()*.75f;
+                return true;
+            }
+            return true;
+        }
+    }
+}
